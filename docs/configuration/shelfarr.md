@@ -87,12 +87,21 @@ policy** (Shelfarr is a request UI that can start downloads; never expose it
 without one). Shelfarr's own login stays on as a second layer; optional SSO is
 available through the `SHELFARR_SETTING_OIDC_*` environment overrides.
 
-!!! warning "Audiobookshelf is LAN-only by default"
-    ABS has no public hostname, so its remote Homepage tile is status-only.
-    The ABS mobile apps cannot complete Cloudflare Access's browser login. To
-    publish it, add `read.example.com -> http://audiobookshelf:80` with an
-    Access policy that bypasses the app API paths, and add an `audiobookshelf`
-    entry to `ingress_href` in `ansible/files/homepage/services.yaml.j2`.
+### Audiobookshelf (`read.example.com`)
+Published the same way as `dashboard.example.com`:
+
+| Field | Value |
+| :--- | :--- |
+| Subdomain / Domain | `read` / `example.com` |
+| Service | `http://audiobookshelf:80` |
+
+Place it above the catch-all and attach a **Cloudflare Access policy**.
+
+!!! warning "Mobile apps and Access"
+    The ABS web UI works behind Access. The ABS mobile apps cannot complete
+    Access's browser login, so for the apps either add an Access policy that
+    bypasses the API paths, or use a service token. ABS's own login stays on
+    as a second layer.
 
 ---
 
@@ -103,4 +112,4 @@ available through the `SHELFARR_SETTING_OIDC_*` environment overrides.
 - [ ] A requested public-domain ebook downloads under SABnzbd category `books`.
 - [ ] `stat` shows the same inode for the file in `data/usenet/` and `data/media/books/`.
 - [ ] The book appears in the ABS Books library.
-- [ ] `https://books.example.com` shows the Cloudflare Access login first.
+- [ ] `https://books.example.com` and `https://read.example.com` show the Cloudflare Access login first.

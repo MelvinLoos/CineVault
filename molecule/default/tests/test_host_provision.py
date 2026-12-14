@@ -1305,6 +1305,7 @@ def test_homepage_remote_instance_uses_ingress_links(host):
         "Uptime Kuma": "https://status.example.com",
         "SingPulse": "https://sing.example.com",
         "Shelfarr": "https://books.example.com",
+        "Audiobookshelf": "https://read.example.com",
     }
     for name, href in expected_ingress_hrefs.items():
         assert name in remote_services, (
@@ -1326,7 +1327,6 @@ def test_homepage_remote_instance_uses_ingress_links(host):
         "Tdarr",
         "Dozzle",
         "Maintainerr",
-        "Audiobookshelf",
     ):
         assert name in remote_services, (
             f"The remote dashboard must still show the {name} tile"

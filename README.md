@@ -192,7 +192,7 @@ Once deployed, the following services are available on The Host:
 | **Dozzle** | 8888 | Observability | No (Local `/24` only — log viewer WebUI) |
 | **Uptime Kuma** | 3001 | Observability | **Yes** (`status.example.com`) |
 | **Shelfarr** | 5056 | Request / Acquisition | **Yes** (`books.example.com` — behind a Cloudflare Access policy; Local `/24` for the WebUI) |
-| **Audiobookshelf** | 13378 | Delivery | No (Local `/24` only) |
+| **Audiobookshelf** | 13378 | Delivery | **Yes** (`read.example.com` — behind a Cloudflare Access policy; Local `/24` for the WebUI) |
 | **SingPulse** | 3000 | Entertainment | **Yes** (`sing.example.com` — Party Token, no Access policy; Local `/24` for The Stage) |
 
 > The dashboard runs twice: the LAN instance (`mediacenter.local:80`) keeps local links, while `dashboard.example.com` (Cloudflare Access-protected) is served by the internal-only `homepage-remote` instance, whose tiles link to the public `*.example.com` hostnames — see [Homepage Dashboard](docs/configuration/homepage.md) and [Observability Dashboard](docs/configuration/observability.md). Dozzle remains a LAN-only operational tool (WebUI port UFW-scoped to the local subnet, `mediacenter.local:8888`); Uptime Kuma is reachable at `status.example.com` behind Cloudflare Access.
