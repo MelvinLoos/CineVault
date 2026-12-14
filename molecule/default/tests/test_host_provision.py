@@ -875,7 +875,7 @@ def test_singpulse_compose_contract(host):
     assert compose.exists, "The rendered compose file must exist on The Host"
     service = yaml.safe_load(compose.content_string)["services"]["singpulse"]
 
-    assert str(service["user"]) == "5000:5000", (
+    assert str(service["user"]) == "${PUID}:${PGID}", (
         "SingPulse must run as the non-root mediasvc user (PUID:PGID)"
     )
     assert "3000:3000" in service["ports"], (
@@ -893,14 +893,31 @@ def test_singpulse_compose_contract(host):
     )
 
 
+def test_host_env_pins_mediasvc_identity(host):
+    """
+    Compose resolves ${PUID}/${PGID} from the host .env at runtime, so the
+    resolved identity must be pinned to mediasvc (5000:5000) there — this is
+    what makes the `user: ${PUID}:${PGID}` compose assertions meaningful
+    (Zero Root Execution, AGENTS.md §3).
+    """
+    env = host.run("sudo cat /opt/mediastack/.env")
+    assert env.rc == 0, "The host .env must exist and be readable via sudo"
+    lines = env.stdout.splitlines()
+    for key, want in (("PUID", MEDIASVC_UID), ("PGID", MEDIASVC_GID)):
+        assert f"{key}={want}" in lines, (
+            f"The host .env must pin {key}={want} (mediasvc)"
+        )
+
+
 def test_singpulse_credentials_generated_in_env(host):
     """The playbook must seed the Host Mode PIN and stats API key in .env."""
-    env = host.file("/opt/mediastack/.env")
-    assert env.exists, "The host .env must exist"
+    # .env is mediasvc 0600: read it with privilege (like the UFW tests).
+    env = host.run("sudo cat /opt/mediastack/.env")
+    assert env.rc == 0, "The host .env must exist and be readable via sudo"
     for key in ("SINGPULSE_ADMIN_PIN", "SINGPULSE_STATS_API_KEY"):
         values = [
             line.split("=", 1)[1]
-            for line in env.content_string.splitlines()
+            for line in env.stdout.splitlines()
             if line.startswith(f"{key}=")
         ]
         assert len(values) == 1 and values[0].strip(), (
@@ -1460,8 +1477,8 @@ def test_shelfarr_compose_contract(host):
         for k, v in (e.split("=", 1) for e in service["environment"])
     }
 
-    assert env.get("PUID") == "5000" and env.get("PGID") == "5000", (
-        "Shelfarr must run as the non-root mediasvc user (PUID/PGID 5000)"
+    assert env.get("PUID") == "${PUID}" and env.get("PGID") == "${PGID}", (
+        "Shelfarr must run as the non-root mediasvc user (PUID/PGID from .env)"
     )
     assert "5056:80" in service["ports"], (
         "Shelfarr must publish its WebUI as 5056:80"
@@ -1495,7 +1512,7 @@ def test_audiobookshelf_compose_contract(host):
     """
     service = _compose_service(host, "audiobookshelf")
 
-    assert str(service["user"]) == "5000:5000", (
+    assert str(service["user"]) == "${PUID}:${PGID}", (
         "Audiobookshelf must run as the non-root mediasvc user (PUID:PGID)"
     )
     assert "13378:80" in service["ports"], (
