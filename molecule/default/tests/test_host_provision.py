@@ -56,6 +56,10 @@ MEDIASTACK_DIRECTORIES = [
     "/opt/mediastack/appdata/dozzle",
     "/opt/mediastack/appdata/uptime-kuma",
     "/opt/mediastack/appdata/singpulse",
+    "/opt/mediastack/appdata/shelfarr",
+    "/opt/mediastack/appdata/audiobookshelf",
+    "/opt/mediastack/appdata/audiobookshelf/config",
+    "/opt/mediastack/appdata/audiobookshelf/metadata",
     # Media Payload tree (data) — "Resides on High-Capacity Drive" per ARCHITECTURE.md
     "/opt/mediastack/data",
     # The Download Client scratch space — SABnzbd active Usenet downloads
@@ -66,6 +70,10 @@ MEDIASTACK_DIRECTORIES = [
     "/opt/mediastack/data/media/movies",
     # The Library: tv — Final destination for Sonarr (ARCHITECTURE.md §1)
     "/opt/mediastack/data/media/tv",
+    # The Library: books — Final destination for Shelfarr ebooks (ARCHITECTURE.md §1)
+    "/opt/mediastack/data/media/books",
+    # The Library: audiobooks — Final destination for Shelfarr audiobooks (ARCHITECTURE.md §1)
+    "/opt/mediastack/data/media/audiobooks",
 ]
 
 
@@ -776,7 +784,8 @@ def test_ufw_allows_observability_webuis_from_local_subnet(host):
     output = ufw_status.stdout
     expected_cidr = get_expected_subnet(host)
 
-    for port, tool in (("8888", "Dozzle"), ("3001", "Uptime Kuma"), ("3000", "SingPulse")):
+    for port, tool in (("8888", "Dozzle"), ("3001", "Uptime Kuma"), ("3000", "SingPulse"),
+                       ("5056", "Shelfarr"), ("13378", "Audiobookshelf")):
         assert port in output, (
             f"UFW must have an ALLOW rule for port {port} ({tool} WebUI) "
             "so LAN clients can reach it"
@@ -1295,6 +1304,7 @@ def test_homepage_remote_instance_uses_ingress_links(host):
         "Wizarr": "https://join.example.com",
         "Uptime Kuma": "https://status.example.com",
         "SingPulse": "https://sing.example.com",
+        "Shelfarr": "https://books.example.com",
     }
     for name, href in expected_ingress_hrefs.items():
         assert name in remote_services, (
@@ -1316,6 +1326,7 @@ def test_homepage_remote_instance_uses_ingress_links(host):
         "Tdarr",
         "Dozzle",
         "Maintainerr",
+        "Audiobookshelf",
     ):
         assert name in remote_services, (
             f"The remote dashboard must still show the {name} tile"
@@ -1423,3 +1434,149 @@ def test_docker_proxy_excluded_from_watchtower_updates(host):
         "docker-proxy must be excluded from watchtower's update cycle via "
         "the 'com.centurylinklabs.watchtower.enable=false' label"
     )
+
+
+def _compose_service(host, name):
+    compose = host.file("/opt/mediastack/docker-compose.yml")
+    assert compose.exists, "The rendered compose file must exist on The Host"
+    data = yaml.safe_load(compose.content_string)
+    assert name in data["services"], (
+        f"Service '{name}' must be defined in the deployed compose file"
+    )
+    return data["services"][name]
+
+
+def test_shelfarr_compose_contract(host):
+    """
+    Shelfarr (Media Request + Acquisition contexts for books) must run as
+    mediasvc, mount the full ./data subtree (atomic hardlinks into The
+    Library, like Radarr/Sonarr), keep its database under appdata/shelfarr
+    (State vs. Compute), bridge The Ingress, The Indexer/Download Client
+    network and The Solver — and nothing else — and be resource constrained.
+    """
+    service = _compose_service(host, "shelfarr")
+    env = {
+        k: v
+        for k, v in (e.split("=", 1) for e in service["environment"])
+    }
+
+    assert env.get("PUID") == "5000" and env.get("PGID") == "5000", (
+        "Shelfarr must run as the non-root mediasvc user (PUID/PGID 5000)"
+    )
+    assert "5056:80" in service["ports"], (
+        "Shelfarr must publish its WebUI as 5056:80"
+    )
+    assert set(service["networks"]) == {
+        "ingress_net", "acquisition_net", "solver_net"
+    }, "Shelfarr must attach to ingress_net, acquisition_net and solver_net only"
+    volumes = service["volumes"]
+    assert any(v.endswith("/appdata/shelfarr:/rails/storage") for v in volumes), (
+        "Shelfarr database must be mounted from appdata/shelfarr"
+    )
+    assert any(v.rstrip("/").endswith("/data:/data") for v in volumes), (
+        "Shelfarr must mount the full ./data subtree at /data so downloads "
+        "and The Library share one filesystem (atomic hardlinks)"
+    )
+    assert "/up" in " ".join(service["healthcheck"]["test"]), (
+        "Shelfarr healthcheck must probe /up"
+    )
+    limits = service["deploy"]["resources"]["limits"]
+    assert limits["memory"] == "1g" and float(limits["cpus"]) == 1.0, (
+        "Shelfarr must be limited to 1 CPU / 1GB RAM"
+    )
+
+
+def test_audiobookshelf_compose_contract(host):
+    """
+    Audiobookshelf (Delivery context — The Bookshelf) must run as mediasvc,
+    sit on ingress_net only, mount The Library's book folders at the same
+    in-container paths Shelfarr writes to, and be resource constrained so
+    ffmpeg audiobook transcodes cannot starve Jellyfin QuickSync.
+    """
+    service = _compose_service(host, "audiobookshelf")
+
+    assert str(service["user"]) == "5000:5000", (
+        "Audiobookshelf must run as the non-root mediasvc user (PUID:PGID)"
+    )
+    assert "13378:80" in service["ports"], (
+        "Audiobookshelf must publish its WebUI as 13378:80"
+    )
+    assert list(service["networks"]) == ["ingress_net"], (
+        "Audiobookshelf must attach to ingress_net only"
+    )
+    volumes = service["volumes"]
+    for suffix in (
+        "/appdata/audiobookshelf/config:/config",
+        "/appdata/audiobookshelf/metadata:/metadata",
+        "/data/media/books:/data/media/books",
+        "/data/media/audiobooks:/data/media/audiobooks",
+    ):
+        assert any(v.endswith(suffix) for v in volumes), (
+            f"Audiobookshelf must mount ...{suffix}"
+        )
+    for v in volumes:
+        assert v.startswith("./"), (
+            f"Audiobookshelf volume '{v}' must live inside /opt/mediastack "
+            "(State vs. Compute)"
+        )
+    limits = service["deploy"]["resources"]["limits"]
+    assert limits["memory"] == "1g" and float(limits["cpus"]) == 2.0, (
+        "Audiobookshelf must be limited to 2 CPUs / 1GB RAM"
+    )
+
+
+def test_flaresolverr_isolated_on_solver_net(host):
+    """
+    The Solver (FlareSolverr) runs headless Chromium against untrusted sites,
+    so it must be reachable by Shelfarr only: solver_net exclusively, no
+    published ports, and no membership of any other segment.
+    """
+    service = _compose_service(host, "flaresolverr")
+
+    assert list(service["networks"]) == ["solver_net"], (
+        "FlareSolverr must attach to solver_net only"
+    )
+    assert not service.get("ports"), (
+        "FlareSolverr must publish no host ports"
+    )
+    limits = service["deploy"]["resources"]["limits"]
+    assert limits["memory"] == "1g" and float(limits["cpus"]) == 1.0, (
+        "FlareSolverr must be limited to 1 CPU / 1GB RAM"
+    )
+    members = [
+        name
+        for name, svc in yaml.safe_load(
+            host.file("/opt/mediastack/docker-compose.yml").content_string
+        )["services"].items()
+        if "solver_net" in (svc.get("networks") or [])
+    ]
+    assert sorted(members) == ["flaresolverr", "shelfarr"], (
+        f"solver_net must contain exactly shelfarr and flaresolverr, got {members}"
+    )
+
+
+def test_homepage_bookshelf_tiles(host):
+    """
+    The LAN dashboard must show Shelfarr and Audiobookshelf tiles linked on
+    their published host ports and bound to their containers; the remote
+    instance links Shelfarr through The Ingress (asserted in the remote
+    links test).
+    """
+    services_yaml = host.file("/opt/mediastack/appdata/homepage/services.yaml")
+    assert services_yaml.exists, (
+        "The rendered Homepage services.yaml must exist on The Host"
+    )
+    tiles = _collect_homepage_services(yaml.safe_load(services_yaml.content_string))
+
+    for name, port, container in (
+        ("Shelfarr", ":5056", "shelfarr"),
+        ("Audiobookshelf", ":13378", "audiobookshelf"),
+    ):
+        tile = tiles.get(name)
+        assert tile is not None, f"The {name} tile must exist in services.yaml"
+        assert tile.get("href", "").startswith("http://") and tile["href"].endswith(port), (
+            f"The {name} tile must link to the published host port {port}"
+        )
+        assert tile.get("container") == container, (
+            f"The {name} tile must bind to the '{container}' container"
+        )
