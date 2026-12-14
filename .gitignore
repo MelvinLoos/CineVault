@@ -68,3 +68,6 @@ skills-lock.json
 
 # tokenade — legacy per-project embedding model cache (now global)
 .fastembed_cache/
+
+# tokenade — scaffolded agent-rules file
+/QWEN.md
