@@ -25,7 +25,7 @@
 networks:
   ingress_net:
     driver: bridge
-    # Boundary: cloudflared → seerr → jellyfin → singpulse
+    # Boundary: cloudflared → seerr → jellyfin → singpulse → shelfarr → audiobookshelf
     # Connects The Ingress to user-facing services only.
     # No direct path to acquisition or processing services.
 
@@ -37,9 +37,15 @@ networks:
 
   acquisition_net:
     driver: bridge
-    # Boundary: radarr ↔ sonarr ↔ prowlarr ↔ sabnzbd
+    # Boundary: radarr ↔ sonarr ↔ prowlarr ↔ sabnzbd ↔ shelfarr
     # Scoped to Acquisition and Processing bounded contexts.
     # The Indexer and The Download Client are isolated here.
+
+  solver_net:
+    driver: bridge
+    # Boundary: shelfarr ↔ flaresolverr
+    # The Solver (headless Chromium against untrusted sites) is reachable by
+    # Shelfarr only: no published ports, no path to any other segment.
 
   socket_proxy_net:
     driver: bridge
@@ -469,6 +475,7 @@ services:
       - HOMEPAGE_VAR_SEERR_KEY=${SEERR_API_KEY}
       - HOMEPAGE_VAR_TDARR_KEY=${TDARR_API_KEY}
       - HOMEPAGE_VAR_SINGPULSE_KEY=${SINGPULSE_STATS_API_KEY}
+      - HOMEPAGE_VAR_AUDIOBOOKSHELF_KEY=${AUDIOBOOKSHELF_API_KEY:-}
       - UMASK=002
     ports:
       - "80:3000"
@@ -513,6 +520,7 @@ services:
       - HOMEPAGE_VAR_SEERR_KEY=${SEERR_API_KEY}
       - HOMEPAGE_VAR_TDARR_KEY=${TDARR_API_KEY}
       - HOMEPAGE_VAR_SINGPULSE_KEY=${SINGPULSE_STATS_API_KEY}
+      - HOMEPAGE_VAR_AUDIOBOOKSHELF_KEY=${AUDIOBOOKSHELF_API_KEY:-}
       - UMASK=002
     # No ports: The Ingress reaches this instance over ingress_net only.
     extra_hosts:
@@ -842,3 +850,117 @@ services:
           cpus: "2.0"
           memory: 1g
     restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Media Request + Acquisition Bounded Contexts — books (PRODUCT_SPECIFICATION.md §2)
+  # Shelfarr is the request UI and acquisition engine for ebooks and audiobooks:
+  # it queries The Indexer (Prowlarr), hands grabs to The Download Client
+  # (SABnzbd) and imports finished files into The Library. Full /data mount
+  # required so completed_download_import_mode=hardlink works (usenet/ and
+  # media/ on one filesystem). Settings live in its database (WebUI), see
+  # docs/configuration/shelfarr.md. Libation (Audible backup) is intentionally
+  # not deployed.
+  # ---------------------------------------------------------------------------
+  shelfarr:
+    image: ghcr.io/pedro-revez-silva/shelfarr:latest
+    container_name: shelfarr
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - UMASK=002
+      - SOLID_QUEUE_IN_PUMA=1
+      - CHOWN_ON_START=auto
+    volumes:
+      - ./appdata/shelfarr:/rails/storage  # SQLite database + generated secret key (fast SSD — ARCHITECTURE.md §1)
+      - ./data:/data  # Full /data subtree required for atomic hardlinks between usenet/ and media/
+    ports:
+      - "5056:80"  # WebUI. UFW-scoped to the LAN subnet by provision_host.yml.
+    networks:
+      - ingress_net      # The Ingress (books.example.com) + Audiobookshelf API
+      - acquisition_net  # Prowlarr + SABnzbd
+      - solver_net       # FlareSolverr (The Solver)
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1g
+    restart: unless-stopped
+    # Health check: Shelfarr's Rails /up endpoint.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:80/up"]
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 3
+
+  # ---------------------------------------------------------------------------
+  # Delivery Bounded Context — The Bookshelf (PRODUCT_SPECIFICATION.md §2)
+  # Audiobookshelf serves The Library's ebooks and audiobooks. The book folders
+  # are mounted at the same in-container paths Shelfarr writes to, so scan
+  # paths line up. Shelfarr reaches its API over ingress_net.
+  # ---------------------------------------------------------------------------
+  audiobookshelf:
+    image: ghcr.io/advplyr/audiobookshelf:latest
+    container_name: audiobookshelf
+    # Zero Root Execution (AGENTS.md §3): the image honours an explicit runtime user.
+    user: ${PUID}:${PGID}
+    environment:
+      - TZ=${TZ}
+    volumes:
+      - ./appdata/audiobookshelf/config:/config      # Config state (fast SSD)
+      - ./appdata/audiobookshelf/metadata:/metadata  # Covers, cache, backups
+      - ./data/media/books:/data/media/books
+      - ./data/media/audiobooks:/data/media/audiobooks
+    ports:
+      - "13378:80"  # WebUI. UFW-scoped to the LAN subnet by provision_host.yml.
+    networks:
+      - ingress_net
+    # ffmpeg audiobook transcodes must not starve Jellyfin QuickSync (ARCHITECTURE.md §3).
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1g
+    restart: unless-stopped
+    # Health check: Audiobookshelf's unauthenticated /healthcheck (the image
+    # is Alpine: busybox wget, no curl).
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:80/healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+
+  # ---------------------------------------------------------------------------
+  # Acquisition Bounded Context — The Solver (PRODUCT_SPECIFICATION.md §1)
+  # FlareSolverr lets Shelfarr pass anti-bot protection on its optional direct
+  # sources (Anna's Archive / Z-Library, both OFF until enabled in Shelfarr).
+  # Headless Chromium against untrusted sites: solver_net only, no published
+  # ports. DOCUMENTED EXCEPTION to PUID/PGID: the image already runs as its own
+  # non-root `flaresolverr` user (USER flaresolverr) and keeps its Chromium
+  # profile in /app, owned by that user — overriding `user:` with the mediasvc
+  # UID would leave /app unwritable. It is stateless (no volumes), so no
+  # host-file ownership is involved. Zero Root Execution still holds.
+  # ---------------------------------------------------------------------------
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: flaresolverr
+    environment:
+      - TZ=${TZ}
+      - LOG_LEVEL=info
+    networks:
+      - solver_net
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1g
+    restart: unless-stopped
+    # Health check: FlareSolverr's /health endpoint (curl ships in the image).
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8191/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 3
