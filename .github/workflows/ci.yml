@@ -13,12 +13,11 @@ name: CI
     paths-ignore:
       - 'docs/**'
       - 'mkdocs.yml'
+  # No paths-ignore here: `molecule-testinfra` is a required status check on
+  # main, and a required check that never runs would block docs-only PRs.
   pull_request:
     branches:
       - main
-    paths-ignore:
-      - 'docs/**'
-      - 'mkdocs.yml'
 
 
 env:
@@ -36,7 +35,10 @@ permissions:
 
 jobs:
   molecule-testinfra:
-    runs-on: ubuntu-latest
+    # Pinned to an LTS image on purpose: `ubuntu-latest` rolled to 26.04 and
+    # broke the `qemu-kvm` install (a virtual package there) on 2026-12-14.
+    # Bump deliberately, before the pinned image is deprecated.
+    runs-on: ubuntu-26.04
 
     permissions:
       contents: read
@@ -61,7 +63,7 @@ jobs:
         run: |
           # 1. Install KVM and libvirt dependencies
           sudo apt-get update -qq
-          sudo apt-get install -y qemu-kvm libvirt-daemon-system libvirt-clients bridge-utils
+          sudo apt-get install -y qemu-system-x86 libvirt-daemon-system libvirt-clients bridge-utils
           
           # 2. Add HashiCorp GPG Key and APT Repository
           wget -O- https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg

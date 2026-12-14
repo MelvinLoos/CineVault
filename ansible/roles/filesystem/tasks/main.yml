@@ -46,6 +46,10 @@
     - maintainerr
     - uptime-kuma
     - singpulse
+    - shelfarr
+    - audiobookshelf
+    - audiobookshelf/config
+    - audiobookshelf/metadata
   tags:
     - filesystem
 
@@ -135,6 +139,26 @@
 - name: File System Architecture - Create The Library -  tv (Final destination for Sonarr)
   ansible.builtin.file:
     path: /opt/mediastack/data/media/tv/
+    state: directory
+    owner: mediasvc
+    group: mediasvc
+    mode: '0755'
+  tags:
+    - filesystem
+
+- name: File System Architecture - Create The Library -  books (Final destination for Shelfarr ebooks)
+  ansible.builtin.file:
+    path: /opt/mediastack/data/media/books/
+    state: directory
+    owner: mediasvc
+    group: mediasvc
+    mode: '0755'
+  tags:
+    - filesystem
+
+- name: File System Architecture - Create The Library -  audiobooks (Final destination for Shelfarr audiobooks)
+  ansible.builtin.file:
+    path: /opt/mediastack/data/media/audiobooks/
     state: directory
     owner: mediasvc
     group: mediasvc

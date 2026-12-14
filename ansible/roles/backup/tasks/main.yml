@@ -71,7 +71,8 @@
 
       restic -r "$REPO" -p "$PASSWORD_FILE" backup /opt/mediastack/appdata \
         --exclude '/opt/mediastack/appdata/singpulse/*.mp4' \
-        --exclude '/opt/mediastack/appdata/singpulse/.yt-dlp'
+        --exclude '/opt/mediastack/appdata/singpulse/.yt-dlp' \
+        --exclude '/opt/mediastack/appdata/audiobookshelf/metadata/cache'
 
       restic -r "$REPO" -p "$PASSWORD_FILE" forget \
         --keep-daily 7 \

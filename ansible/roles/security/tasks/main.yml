@@ -77,6 +77,24 @@
   tags:
     - security
 
+- name: Zero Trust Micro-segmentation - Allow Shelfarr WebUI (5056) from local subnet only
+  community.general.ufw:
+    rule: allow
+    port: '5056'
+    proto: tcp
+    from_ip: "{{ media_subnet_cidr }}"
+  tags:
+    - security
+
+- name: Zero Trust Micro-segmentation - Allow Audiobookshelf WebUI (13378) from local subnet only
+  community.general.ufw:
+    rule: allow
+    port: '13378'
+    proto: tcp
+    from_ip: "{{ media_subnet_cidr }}"
+  tags:
+    - security
+
 - name: Host Hardening - Enable UFW and drop default inbound
   community.general.ufw:
     state: enabled

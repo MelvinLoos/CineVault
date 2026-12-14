@@ -161,6 +161,8 @@ On first login (LAN address above), create a monitor per service using the inter
 | Homepage (remote) | `http://homepage-remote:3000/` |
 | Dozzle | `http://dozzle:8080/` |
 | SingPulse | `http://singpulse:3000/api/health` |
+| Shelfarr | `http://shelfarr:80/up` |
+| Audiobookshelf | `http://audiobookshelf:80/healthcheck` |
 
 ### Docker host
 

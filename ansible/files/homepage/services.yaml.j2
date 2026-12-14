@@ -20,6 +20,8 @@
     'wizarr': 'https://join.example.com',
     'uptime-kuma': 'https://status.example.com',
     'singpulse': 'https://sing.example.com',
+    'shelfarr': 'https://books.example.com',
+    'audiobookshelf': 'https://read.example.com',
 } %}
 {# Emit the tile href for the active link mode: a single `        href: "..."`
    line (prefixed with an explicit newline escape so it can follow the icon
@@ -94,6 +96,26 @@
                 - field: clients.remotes
                   label: Guests
                   format: number
+
+- The Bookshelf:
+    - Shelfarr:
+        icon: mdi-book-open-page-variant{{ tile_href('shelfarr', 5056) }}
+        description: Book Requests
+        server: local-docker
+        container: shelfarr
+        siteMonitor: http://shelfarr:80/up
+    - Audiobookshelf:
+        icon: audiobookshelf{{ tile_href('audiobookshelf', 13378) }}
+        description: Ebooks & Audiobooks
+        server: local-docker
+        container: audiobookshelf
+        siteMonitor: http://audiobookshelf:80/healthcheck
+{% if configuration_final_audiobookshelf_key is defined and configuration_final_audiobookshelf_key | length > 0 %}
+        widget:
+            type: audiobookshelf
+            url: http://audiobookshelf:80
+            key: "{{ '{{HOMEPAGE_VAR_AUDIOBOOKSHELF_KEY}}' }}"
+{% endif %}
 
 - The Acquisition Pipeline:
     - Radarr:
