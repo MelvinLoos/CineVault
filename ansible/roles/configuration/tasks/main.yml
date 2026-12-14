@@ -41,6 +41,31 @@
   tags:
     - configuration
 
+- name: Configuration - Check for an existing host .env (Audiobookshelf widget gate)
+  # Must run BEFORE the Homepage push below: services.yaml.j2 only renders the
+  # Audiobookshelf widget once its hand-created API token exists in the host
+  # .env (it cannot be generated — the token is minted in the ABS WebUI).
+  ansible.builtin.stat:
+    path: /opt/mediastack/.env
+  register: configuration_abs_env_stat
+  tags:
+    - configuration
+
+- name: Configuration - Extract AUDIOBOOKSHELF_API_KEY from host .env
+  ansible.builtin.shell:
+    cmd: awk -F '=' '/^AUDIOBOOKSHELF_API_KEY=/ {print $2}' /opt/mediastack/.env
+  register: configuration_abs_key_cmd
+  changed_when: false
+  when: configuration_abs_env_stat.stat.exists
+  tags:
+    - configuration
+
+- name: Configuration - Set Audiobookshelf API key fact
+  ansible.builtin.set_fact:
+    configuration_final_audiobookshelf_key: "{{ (configuration_abs_key_cmd.stdout | default('')) | trim }}"
+  tags:
+    - configuration
+
 - name: Deploy Stack - Push Homepage Dashboard Configuration
   # Dual-instance contract (docs/configuration/homepage.md): one set of
   # templates renders twice — 'lan' into appdata/homepage (mediacenter.local,
