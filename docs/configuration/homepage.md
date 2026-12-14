@@ -64,7 +64,8 @@ top of `services.yaml.j2` (the SSOT for remote links):
 | Wizarr | `https://join.example.com` |
 | Uptime Kuma | `https://status.example.com` |
 | SingPulse | `https://sing.example.com` (no Access policy; Party Token gated) |
-| Radarr, Sonarr, Prowlarr, Spotweb, Bazarr, SABnzbd, qBittorrent, Tdarr, Dozzle, Maintainerr | — (status-only tiles; these services are LAN-only) |
+| Shelfarr | `https://books.example.com` (Access-protected) |
+| Radarr, Sonarr, Prowlarr, Spotweb, Bazarr, SABnzbd, qBittorrent, Tdarr, Dozzle, Maintainerr, Audiobookshelf | — (status-only tiles; these services are LAN-only) |
 
 !!! warning "Repoint the tunnel route on upgrade"
     Deployments created before the split route `dashboard.example.com` to

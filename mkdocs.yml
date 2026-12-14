@@ -39,6 +39,7 @@ nav:
       - Spotweb Integration: configuration/spotweb.md
       - Wizarr Onboarding: configuration/wizarr.md
       - SingPulse Karaoke: configuration/singpulse.md
+      - Shelfarr Books: configuration/shelfarr.md
       - Tdarr Transcoding: configuration/tdarr.md
       - Distributed Tdarr Node: configuration/distributed-tdarr.md
       - Bazarr Configuration: configuration/bazarr.md
